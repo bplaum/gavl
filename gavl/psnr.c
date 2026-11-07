@@ -566,6 +566,7 @@ void gavl_video_frame_psnr(double * psnr,
                           format->image_width/sub_h, format->image_height/sub_v, 1);
       break;
     case GAVL_PIXELFORMAT_NONE:
+    case GAVL_PIXELFORMAT_EXTENDED:
       break;
     }
 

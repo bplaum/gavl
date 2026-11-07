@@ -185,6 +185,7 @@ int gavl_deinterlacer_init_blend(gavl_video_deinterlacer_t * d)
       d->blend_func = tab.func_8;
       break;
     case GAVL_PIXELFORMAT_NONE:
+    case GAVL_PIXELFORMAT_EXTENDED:
       break;
       
     }

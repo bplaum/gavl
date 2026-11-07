@@ -135,6 +135,7 @@ int gavl_dsp_interpolate_video_frame(gavl_dsp_context_t * ctx,
       interpolate = ctx->funcs.interpolate_16;
       break;
     case GAVL_PIXELFORMAT_NONE:
+    case GAVL_PIXELFORMAT_EXTENDED:
       break;
     }
 
@@ -315,6 +316,7 @@ int gavl_dsp_video_frame_swap_endian(gavl_dsp_context_t * ctx,
     case GAVL_YUVJ_422_P:
     case GAVL_YUVJ_444_P:
     case GAVL_PIXELFORMAT_NONE:
+    case GAVL_PIXELFORMAT_EXTENDED:
     case GAVL_GRAY_8:
     case GAVL_GRAYA_16:
     case GAVL_RGB_32:
@@ -483,7 +485,7 @@ gavl_dsp_video_frame_shift_bits_copy(gavl_dsp_context_t * ctx,
 
 void
 gavl_dsp_video_frame_shuffle_4(gavl_dsp_context_t * ctx, gavl_video_frame_t * frame,
-                               const gavl_video_format_t * format, int * src_indices)
+                               const gavl_video_format_t * format, const int * src_indices)
   {
   //  gavl_dsp_video_frame_shuffle_4_copy(ctx, frame, frame, format, src_indices);
   fprintf(stderr, "gavl_dsp_video_frame_shuffle_4 Not implemented\n");
@@ -492,7 +494,7 @@ gavl_dsp_video_frame_shuffle_4(gavl_dsp_context_t * ctx, gavl_video_frame_t * fr
 void
 gavl_dsp_video_frame_shuffle_4_copy(gavl_dsp_context_t * ctx, gavl_video_frame_t * dst,
                                     const gavl_video_frame_t * src,
-                                    const gavl_video_format_t * format, int * src_indices)
+                                    const gavl_video_format_t * format, const int * src_indices)
   {
   const uint8_t * src_ptr;
   uint8_t * dst_ptr;

@@ -144,7 +144,8 @@ GAVL_PUBLIC void gavl_v4l2_device_infos(void);
 
 // GAVL_PUBLIC gavl_v4l2_device_t * gavl_hw_ctx_v4l2_get_device(gavl_hw_context_t * ctx);
 
-GAVL_PUBLIC gavl_v4l2_device_t * gavl_v4l2_device_open(const gavl_dictionary_t * dev);
+GAVL_PUBLIC gavl_v4l2_device_t * gavl_v4l2_device_open(const gavl_dictionary_t * dev,
+                                                       const gavl_dictionary_t * url_vars);
 
 GAVL_PUBLIC gavl_hw_context_t * gavl_v4l2_device_get_output_context(gavl_v4l2_device_t*);
 GAVL_PUBLIC gavl_hw_context_t * gavl_v4l2_device_get_capture_context(gavl_v4l2_device_t*);

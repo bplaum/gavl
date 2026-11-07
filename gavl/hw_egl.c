@@ -499,17 +499,14 @@ static void get_import_formats(gavl_hw_context_t * ctx)
       default:
         break;
       }
-      
-#if 0
-    fprintf(stderr, "Supported format: %c%c%c%c -> %s\n",
-            (formats[i] >> 0) & 0xff,
-            (formats[i] >> 8) & 0xff,
-            (formats[i] >> 16) & 0xff,
-            (formats[i] >> 24) & 0xff, gavl_pixelformat_to_string(gavl_drm_pixelformat_from_fourcc(formats[i], NULL, NULL)));
-#endif 
-    
     i++;
     }
+
+#if 0
+  gavl_hw_buffer_format_dump(dict);
+#endif
+
+  
   free(formats);
 #endif
   }

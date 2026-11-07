@@ -34,6 +34,7 @@ static gavl_transform_scanline_func get_func(gavl_transform_funcs_t * tab,
   switch(pixelformat)
     {
     case GAVL_PIXELFORMAT_NONE:
+    case GAVL_PIXELFORMAT_EXTENDED:
       break;
     case GAVL_RGB_15:
     case GAVL_BGR_15:

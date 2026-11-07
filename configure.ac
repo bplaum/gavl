@@ -370,7 +370,8 @@ gavl/mmx/Makefile \
 gavl/mmxext/Makefile \
 gavl/sse/Makefile \
 gavl/sse2/Makefile \
-gavl/sse3/Makefile])
+gavl/sse3/Makefile \
+gavl/neon/Makefile])
 
 AC_OUTPUT
 

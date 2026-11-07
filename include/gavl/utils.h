@@ -24,6 +24,7 @@
 #define GAVL_UTILS_H_INCLUDED
 
 #include <stdio.h>
+#include <gavl/gavl.h>
 
 #include <gavl/value.h>
 
@@ -503,6 +504,10 @@ char * gavl_sdp_to_uri(const char * sdp);
 GAVL_PUBLIC
 char * gavl_uri_to_sdp(const char * uri);
 
+GAVL_PUBLIC
+void gavl_h264_get_profile_level(int profile_idc,
+                                 int constraint_flags,
+                                 int level_idc, gavl_dictionary_t * m);
 
 #endif // GAVL_UTILS_H_INCLUDED
 

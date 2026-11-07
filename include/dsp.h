@@ -45,5 +45,10 @@ void gavl_dsp_init_sse(gavl_dsp_funcs_t * funcs,
                        int quality);
 #endif
 
+#ifdef HAVE_NEON
+void gavl_dsp_init_neon(gavl_dsp_funcs_t * funcs, 
+                        int quality);
+#endif
+
 
 #endif // DSP_H_INCLUDED

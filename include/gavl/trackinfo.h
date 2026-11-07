@@ -665,11 +665,6 @@ int gavl_stream_get_audio_bits(const gavl_dictionary_t * s);
 GAVL_PUBLIC
 int gavl_stream_is_continuous(const gavl_dictionary_t * s);
 
-
-#define GAVL_MK_FOURCC(a, b, c, d) ((a<<24)|(b<<16)|(c<<8)|d)
-#define GAVL_WAVID_2_FOURCC(id)    GAVL_MK_FOURCC(0x00, 0x00, (id>>8), (id&0xff))
-#define GAVL_FOURCC_2_WAVID(f)     (f & 0xffff)
-
 /* */
 
 #endif // GAVL_TRACKINFO_H_INCLUDED

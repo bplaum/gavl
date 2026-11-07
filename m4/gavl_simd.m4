@@ -15,17 +15,18 @@ case $1 in
     AC_MSG_RESULT(IA32)
     ARCH_X86=true
     ;;
-  x86_64*)
+  x86_64*|amd64)
     AC_MSG_RESULT(x86_64)
     ARCH_X86=true
     ARCH_X86_64=true
     ;;
-  powerpc | powerpc64)
-    AC_MSG_RESULT(PowerPC)
-    ARCH_PPC=true
+  armv[4-9]*|arm*)
+    AC_MSG_RESULT(ARM)
+    ARCH_ARM=true
     ;;
-  aarch64)
+  aarch64*|arm64*)
     AC_MSG_RESULT(ARM 64 bit)
+    ARCH_AARCH64=true
     ARCH_ARM=true
     ;;
    *)
@@ -85,19 +86,6 @@ dnl
   AC_COMPILE_IFELSE([AC_LANG_SOURCE([[int main() { __asm__ __volatile__ ("addsubpd" " %" "xmm0" ", %" "xmm1");return 0; }]])],
                  HAVE_SSE3=true)
   if test $HAVE_SSE3 = true; then
-    AC_MSG_RESULT(yes)
-  else
-    AC_MSG_RESULT(no)
-  fi
-
-dnl
-dnl Check for SSSE3 assembly
-dnl
-
-  AC_MSG_CHECKING([if C compiler accepts SSSE3 assembly])
-  AC_COMPILE_IFELSE([AC_LANG_SOURCE([[int main() { __asm__ __volatile__ ("psignw" " %" "xmm0" ", %" "xmm1"); }]])],
-                    HAVE_SSSE3=true)
-  if test $HAVE_SSSE3 = true; then
     AC_MSG_RESULT(yes)
   else
     AC_MSG_RESULT(no)
@@ -182,8 +170,8 @@ AC_LINK_IFELSE([AC_LANG_SOURCE([[#include <arm_neon.h>
 		  return 0;
 		  }
 		 ]])],
-	      HAVE_NEON_INT=true)
-  if test "$HAVE_NEON_INT" = true; then
+	      HAVE_NEON=true)
+  if test "$HAVE_NEON" = true; then
     AC_MSG_RESULT(yes)
   else
     AC_MSG_RESULT(no)
@@ -215,6 +203,7 @@ AH_TEMPLATE([ARCH_X86],    [Intel Architecture (32/64)])
 AH_TEMPLATE([ARCH_X86_64], [Intel Architecture (64)])
 AH_TEMPLATE([ARCH_PPC],    [PowerPC Architecture])
 AH_TEMPLATE([ARCH_ARM],    [ARM Architecture])
+AH_TEMPLATE([ARCH_AARCH64],    [ARM64 Architecture])
 
 AH_TEMPLATE([HAVE_MMX],    [MMX Supported])
 AH_TEMPLATE([HAVE_SSE],    [SSE Supported])
@@ -251,6 +240,11 @@ AC_DEFINE(HAVE_SSSE3)
 fi
 AM_CONDITIONAL(HAVE_SSSE3, test "x$HAVE_SSSE3" = "xtrue")
 
+if test x"$HAVE_NEON" = "xtrue"; then
+AC_DEFINE(HAVE_NEON)
+fi
+AM_CONDITIONAL(HAVE_NEON, test "x$HAVE_NEON" = "xtrue")
+
 if test x"$ARCH_X86" = "xtrue"; then
 AC_DEFINE(ARCH_X86)
 fi
@@ -265,6 +259,10 @@ fi
 
 if test x"$ARCH_ARM" = "xtrue"; then
 AC_DEFINE(ARCH_ARM)
+fi
+
+if test x"$ARCH_AARCH64" = "xtrue"; then
+AC_DEFINE(ARCH_AARCH64)
 fi
 
 

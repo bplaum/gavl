@@ -24,6 +24,13 @@
 #include <config.h>
 #include <accel.h>
 
+#ifdef ARCH_ARM
+#if defined(__linux__) || defined(__ANDROID__)
+  #include <sys/auxv.h>
+  #include <asm/hwcap.h>
+#endif
+#endif
+
 /*
  *   Test for available CPU extensions
  *   Shamelessly stolen from ffmpeg (ffmpeg.sf.net)
@@ -66,8 +73,8 @@
 
 int gavl_accel_supported()
   {
+  int rval = 0;
 #ifdef ARCH_X86
-     int rval = 0;
     int eax, ebx, ecx, edx;
     int max_std_level, max_ext_level, std_caps=0, ext_caps=0;
 
@@ -111,8 +118,6 @@ int gavl_accel_supported()
             rval |= MM_SSE2;
         if (ecx & 1)
             rval |= MM_SSE3;
-        if (ecx & 0x00000200 )
-          rval |= MM_SSSE3;
 
     }
 
@@ -120,18 +125,26 @@ int gavl_accel_supported()
 
     if(max_ext_level >= 0x80000001){
         cpuid(0x80000001, eax, ebx, ecx, ext_caps);
-        if (ext_caps & (1<<31))
-            rval |= MM_3DNOW;
-        if (ext_caps & (1<<30))
-            rval |= MM_3DNOWEXT;
         if (ext_caps & (1<<23))
             rval |= MM_MMX;
         if (ext_caps & (1<<22))
             rval |= MM_MMXEXT;
     }
 
-    return rval|ACCEL_GENERIC;
-#else
-  return ACCEL_GENERIC;
+
+#elif defined(ARCH_AARCH64)
+    rval |= GAVL_ACCEL_NEON;
+#elif defined(ARCH_ARM)
+
+#if defined(__linux__) || defined(__ANDROID__)
+    if(getauxval(AT_HWCAP) & HWCAP_NEON)
+      rval |= GAVL_ACCEL_NEON;
+#elif defined(__ARM_NEON)
+      rval |= GAVL_ACCEL_NEON;
 #endif
+
+#endif
+    
+  return rval|ACCEL_GENERIC;
+
   }

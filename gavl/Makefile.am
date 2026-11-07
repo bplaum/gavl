@@ -31,6 +31,14 @@ sse3_libs =
 sse3_subdirs =
 endif
 
+if HAVE_NEON
+neon_libs = neon/libgavl_neon.la
+neon_subdirs = neon
+else
+neon_libs = 
+neon_subdirs =
+endif
+
 
 if HAVE_LIBVA
 hw_libva_sources = hw_vaapi.c
@@ -84,7 +92,9 @@ libsamplerate \
 $(mmx_subdirs) \
 $(sse_subdirs) \
 $(sse2_subdirs) \
-$(sse3_subdirs)
+$(sse3_subdirs) \
+$(neon_subdirs)
+
 
 lib_LTLIBRARIES= libgavl.la
 #noinst_LTLIBRARIES = libgavl.la
@@ -122,6 +132,7 @@ dictionary.c \
 dsp.c \
 dsputils.c \
 edl.c \
+extpfmt.c \
 frametable.c \
 hw.c \
 hw_dmabuf.c \
@@ -207,6 +218,7 @@ $(mmx_libs) \
 $(sse_libs) \
 $(sse2_libs) \
 $(sse3_libs) \
+$(neon_libs) \
 c/libgavl_c.la \
 hq/libgavl_hq.la \
 libgdither/libgdither.la \

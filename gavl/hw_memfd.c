@@ -159,6 +159,7 @@ static void video_frame_destroy_memfd(gavl_video_frame_t * f, int destroy_resour
     free(buf);
     f->storage = NULL;
     }
+  f->hwctx = NULL;
   gavl_video_frame_null(f);
   gavl_video_frame_destroy(f);
   }
@@ -172,6 +173,7 @@ static void audio_frame_destroy_memfd(gavl_audio_frame_t * f, int destroy_resour
     free(buf);
     f->storage = NULL;
     }
+  f->hwctx = NULL;
   gavl_audio_frame_null(f);
   gavl_audio_frame_destroy(f);
   }
@@ -185,6 +187,7 @@ static void packet_destroy_memfd(gavl_packet_t * p, int destroy_resource)
     free(buf);
     p->storage = NULL;
     }
+  p->hwctx = NULL;
   gavl_buffer_init(&p->buf); // Paranoia
   gavl_packet_destroy(p);
   }

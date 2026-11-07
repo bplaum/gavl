@@ -44,6 +44,9 @@
 #include <gavl/log.h>
 #define LOG_DOMAIN "utils"
 
+#include <gavl/metatags.h>
+
+
 void gavl_dprintf(const char * format, ...)
   {
   va_list argp; /* arg ptr */
@@ -1319,3 +1322,127 @@ char * gavl_uri_to_sdp(const char * uri)
   return (char*)buf.buf;
   }
 
+#define H264_CONSTRAINT_SET0_FLAG  0x80
+#define H264_CONSTRAINT_SET1_FLAG  0x40
+#define H264_CONSTRAINT_SET2_FLAG  0x20
+#define H264_CONSTRAINT_SET3_FLAG  0x10
+#define H264_CONSTRAINT_SET4_FLAG  0x08
+#define H264_CONSTRAINT_SET5_FLAG  0x04
+
+// http://blog.comrite.com/2019/06/05/h-264-profile-level-id-packetization-mode-nal/
+
+static char * check_level_1b(int constraint_flags,
+                             int level_idc)
+  {
+  if((level_idc == 11) &&
+     (constraint_flags & H264_CONSTRAINT_SET3_FLAG)
+     // sps->constraint_set3_flag
+     )
+    return gavl_strdup("1b");
+  else
+    return NULL;
+  }
+
+
+void gavl_h264_get_profile_level(int profile_idc,
+                                        int constraint_flags,
+                                        int level_idc, gavl_dictionary_t * m)
+  {
+  const char * profile = NULL;
+  char * level = NULL;
+  
+  switch(profile_idc)
+    {
+    case 44:
+      profile = GAVL_META_H264_PROFILE_CAVLC_444_INTRA;
+      break;
+    case 66:
+      if(constraint_flags & H264_CONSTRAINT_SET1_FLAG)
+        profile = GAVL_META_H264_PROFILE_CONSTRAINED_BASELINE;
+      else
+        profile = GAVL_META_H264_PROFILE_BASELINE;
+
+      level = check_level_1b(constraint_flags, level_idc);
+
+      break;
+    case 77:
+      profile = GAVL_META_H264_PROFILE_MAIN;
+      level = check_level_1b(constraint_flags, level_idc);
+      break;
+    case 88:
+      profile = GAVL_META_H264_PROFILE_EXTENDED;
+      break;
+    case 100:
+      if(constraint_flags & H264_CONSTRAINT_SET4_FLAG)
+        {
+        if(constraint_flags & H264_CONSTRAINT_SET5_FLAG)
+          profile = GAVL_META_H264_PROFILE_CONSTRAINED_HIGH;
+        else
+          profile = GAVL_META_H264_PROFILE_PROGRESSIVE_HIGH;
+        }
+      else
+        profile = GAVL_META_H264_PROFILE_HIGH;
+      break;
+    case 110:
+      if(constraint_flags & H264_CONSTRAINT_SET3_FLAG)
+        profile = GAVL_META_H264_PROFILE_HIGH_10;
+      else
+        profile = GAVL_META_H264_PROFILE_HIGH_10;
+      break;
+    case 122:
+      if(constraint_flags & H264_CONSTRAINT_SET3_FLAG)
+        profile = GAVL_META_H264_PROFILE_HIGH_422_INTRA;
+      else
+        profile = GAVL_META_H264_PROFILE_HIGH_422;
+      break;
+    case 244:
+      if(constraint_flags & H264_CONSTRAINT_SET3_FLAG)
+        profile = GAVL_META_H264_PROFILE_HIGH_444_INTRA;
+      else
+        profile = GAVL_META_H264_PROFILE_HIGH_444_PREDICTIVE;
+      break;
+    /* scalable */
+    case 83:
+      if(constraint_flags & H264_CONSTRAINT_SET5_FLAG)
+        profile = GAVL_META_H264_PROFILE_SCALABLE_CONSTRAINED_BASELINE;
+      else
+        profile = GAVL_META_H264_PROFILE_SCALABLE_BASELINE;
+        
+      break;
+    case 86:
+      if(constraint_flags & H264_CONSTRAINT_SET5_FLAG)
+        profile = GAVL_META_H264_PROFILE_SCALABLE_CONSTRAINED_HIGH;
+      else if(constraint_flags & H264_CONSTRAINT_SET3_FLAG)
+        profile = GAVL_META_H264_PROFILE_SCALABLE_HIGH_INTRA;
+      else
+        profile = GAVL_META_H264_PROFILE_SCALABLE_HIGH;
+      break;
+    /* Stereo/Multiview */
+    case 128:
+      profile = GAVL_META_H264_PROFILE_STEREO_HIGH;
+      break;
+    case 118:
+      profile = GAVL_META_H264_PROFILE_MULTIVIEW_HIGH;
+      break;
+    case 138:
+      profile = GAVL_META_H264_PROFILE_MULTIVIEW_DEPTH_HIGH;
+      break;
+    }
+  
+  if(profile)
+    gavl_dictionary_set_string(m, GAVL_META_PROFILE, profile);
+  else  
+    gavl_dictionary_set_string_nocopy(m, GAVL_META_PROFILE,
+                                      gavl_sprintf("Unknown (%d)", profile_idc));
+  
+  if(!level)
+    {
+    if(level_idc % 10)
+      level = gavl_sprintf("%.1f", (double)level_idc/10.0);
+    else
+      level = gavl_sprintf("%d", level_idc/10);
+    }
+  
+  gavl_dictionary_set_string_nocopy(m, GAVL_META_LEVEL, level);
+  
+  }

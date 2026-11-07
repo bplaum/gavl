@@ -474,7 +474,7 @@ typedef struct
    *  \param mask 4 bytes with sources indices. 0x80 means clear.
    */
 
-  void (*shuffle_8_4)(void * dst, const void * src, int num, int * indices);
+  void (*shuffle_8_4)(void * dst, const void * src, int num, const int * indices);
 
   /** \brief Shuffle 16 bit words in groups of 4 
    *  \param ptr Pointer
@@ -482,9 +482,21 @@ typedef struct
    *  \param mask 4 bytes with sources indices. 0x80 means clear.
    */
 
-  void (*shuffle_16_4)(void * dst, const void * src, int num, int * indices);
+  void (*shuffle_16_4)(void * dst, const void * src, int num, const int * indices);
 
+  /*
+   *  Interleave. Num is the number of elements in src1 and src2
+   */
 
+  void (*interleave_8_2)(void * dst, const void * src1, const void * src2, int num);
+  void (*interleave_16_2)(void * dst, const void * src1, const void * src2, int num);
+
+  /*
+   *  Interleave. Num is the number of elements in dst1 and dst2
+   */
+  
+  void (*deinterleave_8_2)(void * dst1, void * dst2, const void * src, int num);
+  void (*deinterleave_16_2)(void * dst1, void * dst2, const void * src, int num);
   
   } gavl_dsp_funcs_t;
 
@@ -648,14 +660,14 @@ gavl_dsp_video_frame_shift_bits_copy(gavl_dsp_context_t * ctx,
 
 void
 gavl_dsp_video_frame_shuffle_4(gavl_dsp_context_t * ctx, gavl_video_frame_t * frame,
-                               const gavl_video_format_t * format, int * src_indices);
+                               const gavl_video_format_t * format, const int * src_indices);
 
 void
 gavl_dsp_video_frame_shuffle_4_copy(gavl_dsp_context_t * ctx,
                                     gavl_video_frame_t * dst,
                                     const gavl_video_frame_t * src,
                                     const gavl_video_format_t * format,
-                                    int * src_indices);
+                                    const int * src_indices);
 
 
 /**

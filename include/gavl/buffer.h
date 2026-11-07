@@ -23,6 +23,7 @@
 #ifndef GAVL_BUFFER_H_INCLUDED
 #define GAVL_BUFFER_H_INCLUDED
 
+#include <inttypes.h>
 
 /* Buffer */
 

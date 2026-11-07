@@ -28,6 +28,7 @@
 #include <config.h>
 #include <gavl/connectors.h>
 #include <gavl/hw.h>
+#include <gavl/extpfmt.h>
 
 
 #include <gavl/log.h>
@@ -42,18 +43,20 @@
 #define FLAG_HW_TO_RAM        (1<<4) /* Transfer frames from hardware to RAM */
 
 #define FLAG_EOS              (1<<5) /* End of stream */
-#define FLAG_SUPPORT_SHUFFLE  (1<<6) /*  */
+#define FLAG_SUPPORT_EXTENDED  (1<<6) /*  */
 
-#define FLAG_UNSHUFFLE_INPUT  (1<<7)
-#define FLAG_SHUFFLE_OUTPUT   (1<<8)
 
 #define FLAG_IMPORTER         (1<<9)
+
+#define FLAG_IMPORT_EXTENDED  (1<<10) // Import extended pixelformat
 
 
 struct gavl_video_source_s
   {
   gavl_video_format_t src_format;
-  gavl_video_format_t src_format_nohw; // RAM only format
+
+  // Local format without hardware or extended pixelformats
+  gavl_video_format_t src_format_simple; 
 
   gavl_video_format_t dst_format;
   int src_flags;
@@ -92,6 +95,9 @@ struct gavl_video_source_s
   gavl_connector_free_func_t free_func;
 
   int64_t pts_offset;
+
+  gavl_video_import_ext_fmt import_ext;
+  gavl_dsp_context_t * dsp;  
   };
 
 static void resync_importer(gavl_video_source_t * src);
@@ -105,6 +111,8 @@ static gavl_video_frame_t * create_in_frame(gavl_video_source_t * src)
     ret = gavl_video_frame_create(&src->src_format);
   else if(src->src_format.hwctx)
     ret = gavl_hw_video_frame_create(src->src_format.hwctx, 1);
+  else if(src->flags & FLAG_IMPORT_EXTENDED)
+    ret = gavl_video_frame_create(&src->src_format_simple);
   else
     ret = gavl_video_frame_create(&src->src_format);
 
@@ -129,7 +137,13 @@ gavl_video_source_create(gavl_video_source_func_t func,
 
   if(src_format->hwctx && !(src_flags & GAVL_SOURCE_SRC_ALLOC))
     {
-    fprintf(stderr, "Hardware based formats need to have GAVL_SOURCE_SRC_ALLOC set\n");
+    gavl_log(GAVL_LOG_ERROR, LOG_DOMAIN, "Bug: Hardware based formats need to have GAVL_SOURCE_SRC_ALLOC set");
+    return NULL;
+    }
+
+  if((src_format->pixelformat == GAVL_PIXELFORMAT_EXTENDED) && !(src_flags & GAVL_SOURCE_SRC_ALLOC))
+    {
+    gavl_log(GAVL_LOG_ERROR, LOG_DOMAIN, "Bug: Sources with extended pixelformats need to have GAVL_SOURCE_SRC_ALLOC set");
     return NULL;
     }
 
@@ -139,8 +153,20 @@ gavl_video_source_create(gavl_video_source_func_t func,
   ret->priv = priv;
   ret->src_flags = src_flags;
   gavl_video_format_copy(&ret->src_format, src_format);
-  gavl_video_format_copy(&ret->src_format_nohw, src_format);
-  ret->src_format_nohw.hwctx = NULL;
+  gavl_video_format_copy(&ret->src_format_simple, src_format);
+
+  if(ret->src_format_simple.hwctx)
+    ret->src_format_simple.hwctx = NULL;
+
+  if(ret->src_format_simple.pixelformat == GAVL_PIXELFORMAT_EXTENDED)
+    {
+    gavl_video_format_t fmt;
+    
+    if(gavl_video_import_ext_fmt_init(&ret->src_format_simple, &fmt))
+      gavl_video_format_copy(&ret->src_format_simple, &fmt);
+    
+    }
+  
  
   ret->cnv = gavl_video_converter_create();
 
@@ -187,10 +213,30 @@ void gavl_video_source_support_hw(gavl_video_source_t * s)
   s->flags |= FLAG_SUPPORT_HW;
   }
 
+void gavl_video_source_support_extended(gavl_video_source_t * s)
+  {
+  s->flags |= FLAG_SUPPORT_EXTENDED;
+  }
+
 const gavl_video_format_t *
 gavl_video_source_get_src_format(gavl_video_source_t * s)
   {
-  return (s->flags & FLAG_SUPPORT_HW) ? &s->src_format : &s->src_format_nohw;
+  if(s->src_format.hwctx)
+    {
+    if(s->flags & FLAG_SUPPORT_HW)
+      return &s->src_format;
+    else
+      return &s->src_format_simple;
+    }
+  else if(s->src_format.pixelformat == GAVL_PIXELFORMAT_EXTENDED)
+    {
+    if(s->flags & FLAG_SUPPORT_EXTENDED)
+      return &s->src_format;
+    else
+      return &s->src_format_simple;
+    }
+  else
+    return &s->src_format;
   }
 
 int
@@ -248,6 +294,9 @@ void gavl_video_source_destroy(gavl_video_source_t * s)
   if(s->priv && s->free_func)
     s->free_func(s->priv);
 
+  if(s->dsp)
+    gavl_dsp_context_destroy(s->dsp);
+  
   free(s);
   }
 
@@ -343,6 +392,36 @@ static gavl_source_status_t read_frame_transfer(gavl_video_source_t * s,
 
   }
 
+static gavl_source_status_t read_frame_extended(gavl_video_source_t * s,
+                                                gavl_video_frame_t ** frame)
+  {
+  gavl_source_status_t ret;
+  gavl_video_frame_t * tmp_frame = NULL;
+  if(s->lock_func)
+    s->lock_func(s->lock_priv);
+
+  ret = s->func(s->priv, &tmp_frame);
+  
+  if(ret == GAVL_SOURCE_OK)
+    {
+    s->import_ext(&s->src_format_simple, tmp_frame, *frame, s->dsp);
+    gavl_video_frame_copy_metadata(*frame, tmp_frame);
+
+    if((tmp_frame->timestamp != GAVL_TIME_UNDEFINED) &&
+       (s->pts == GAVL_TIME_UNDEFINED))
+      s->pts = gavl_time_rescale(s->src_format.timescale,
+                                 s->dst_format.timescale,
+                                 tmp_frame->timestamp);
+
+    }
+  
+  
+  if(s->unlock_func)
+    s->unlock_func(s->lock_priv);
+
+  return ret;
+  }
+
 static gavl_source_status_t
 read_video_simple(gavl_video_source_t * s,
                   gavl_video_frame_t ** frame)
@@ -355,6 +434,18 @@ read_video_simple(gavl_video_source_t * s,
   
   if(!(*frame) && (s->src_flags & GAVL_SOURCE_SRC_ALLOC))
     direct = 1;
+
+  if(s->flags & FLAG_IMPORT_EXTENDED)
+    {
+    direct = 1;
+
+    if(!(*frame))
+      {
+      if(!s->in_frame)
+        s->in_frame = create_in_frame(s);
+      *frame = s->in_frame;
+      }
+    }
   
   /* Pass from dst to src (this is the legacy behavior) */
 
@@ -389,7 +480,7 @@ read_video_simple(gavl_video_source_t * s,
   if((st = s->read_frame(s, &in_frame)) != GAVL_SOURCE_OK)
     return st;
 
-  gavl_video_frame_copy(&s->src_format, *frame, in_frame);
+  gavl_video_frame_copy(&s->src_format_simple, *frame, in_frame);
   gavl_video_frame_copy_metadata(*frame, in_frame);
   
   scale_pts(s, *frame);
@@ -540,7 +631,7 @@ void gavl_video_source_set_dst(gavl_video_source_t * s, int dst_flags,
   dst_fmt.timescale      = s->src_format.timescale;
   dst_fmt.frame_duration = s->src_format.frame_duration;
     
-  if(gavl_video_converter_init(s->cnv, &s->src_format, &dst_fmt))
+  if(gavl_video_converter_init(s->cnv, &s->src_format_simple, &dst_fmt))
     s->flags |= FLAG_DO_CONVERT;
   else
     s->flags &= ~FLAG_DO_CONVERT;
@@ -576,6 +667,9 @@ void gavl_video_source_set_dst(gavl_video_source_t * s, int dst_flags,
 
   if(s->src_format.hwctx && !s->dst_format.hwctx)
     s->flags |= FLAG_HW_TO_RAM;
+  else if((s->src_format.pixelformat == GAVL_PIXELFORMAT_EXTENDED) &&
+          (s->dst_format.pixelformat != GAVL_PIXELFORMAT_EXTENDED))
+    s->flags |= FLAG_IMPORT_EXTENDED;
   
   if(convert_fps)
     s->read_video = read_video_fps;
@@ -588,6 +682,14 @@ void gavl_video_source_set_dst(gavl_video_source_t * s, int dst_flags,
     {
     s->read_frame = read_frame_transfer;
     s->src_flags &= ~GAVL_SOURCE_SRC_ALLOC;
+    }
+  else if(s->flags & FLAG_IMPORT_EXTENDED) 
+    {
+    gavl_video_format_t fmt;
+    s->import_ext = gavl_video_import_ext_fmt_init(&s->src_format, &fmt);
+    s->read_frame = read_frame_extended;
+    s->src_flags &= ~GAVL_SOURCE_SRC_ALLOC;
+    s->dsp = gavl_dsp_context_create();
     }
   else
     s->read_frame = read_frame;

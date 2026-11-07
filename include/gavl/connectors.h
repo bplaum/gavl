@@ -270,7 +270,7 @@ GAVL_PUBLIC
 void gavl_video_source_support_hw(gavl_video_source_t * s);
 
 GAVL_PUBLIC
-void gavl_video_source_support_shuffle(gavl_video_source_t * s);
+void gavl_video_source_support_extended(gavl_video_source_t * s);
   
 /** \brief Get the native format
  *  \param s A video source

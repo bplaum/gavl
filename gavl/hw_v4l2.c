@@ -103,6 +103,7 @@
 #define DMABUF_CHECKED      (1<<6)
 #define DMABUF_SUPPORTED    (1<<7)
 #define GOT_LAST            (1<<8)
+#define GOT_PROFILE_LEVEL   (1<<9)
 
 
 #define GAVL_V4L2_BUFFER_FLAG_QUEUED (1<<0)
@@ -144,8 +145,6 @@ typedef struct
   int num_bufs;
   int cur_idx;
   gavl_v4l2_buffer_t * bufs;
-  //  gavl_v4l2_buffer_t * current_buf;
-  //  gavl_video_frame_t * vframe;
   
   gavl_packet_t packet;
 
@@ -186,25 +185,20 @@ struct gavl_v4l2_device_s
   gavl_video_source_t * vsrc_priv;
   gavl_video_sink_t * vsink_priv;
   
-  //  gavl_packet_source_t * psrc_priv;
-  
   gavl_packet_pts_cache_t * cache;
   
   int flags;
-
   
   gavl_dictionary_t * s; // Stream (not owned by us)
   
-#if 0
-  /* For importig DMA buffers */
-  gavl_hw_context_t * hwctx_dmabuf;
-#endif // HAVE_DRM
-
   gavl_v4l2_control_t * controls;
   int num_controls;
   
   gavl_pixelformat_t * sink_pixelformats;
   gavl_array_t buffer_formats;
+
+  gavl_dictionary_t url_vars;
+  
   };
 
 static const gavl_hw_funcs_t capture_funcs =
@@ -507,6 +501,8 @@ void gavl_v4l2_device_infos()
   }
 
 /* Query formats, for which gavl_pixelformats exist */
+
+
 static gavl_pixelformat_t * query_pixelformats(int fd, int buf_type)
   {
   int idx = 0;
@@ -547,13 +543,15 @@ static void query_formats(int fd, int buf_type, gavl_array_t * ret)
   {
   int idx = 0;
   struct v4l2_fmtdesc fmt;
-
+  struct v4l2_frmsizeenum fs;
+  
   gavl_value_t val;
   gavl_dictionary_t * dict;
   
   while(1)
     {
     memset(&fmt, 0, sizeof(fmt));
+    memset(&fs, 0, sizeof(fs));
     
     fmt.index = idx++;
     fmt.type = buf_type;
@@ -575,6 +573,23 @@ static void query_formats(int fd, int buf_type, gavl_array_t * ret)
     else
       gavl_dictionary_set_int(dict, GAVL_V4L2_FORMAT_GAVL_PIXELFORMAT,
                               gavl_v4l2_pix_fmt_to_pixelformat(fmt.pixelformat, V4L2_QUANTIZATION_DEFAULT));
+
+    fs.pixel_format = fmt.pixelformat;
+    
+    while(!my_ioctl(fd, VIDIOC_ENUM_FRAMESIZES, &fs))
+      {
+      switch(fs.type)
+        {
+        case V4L2_FRMSIZE_TYPE_DISCRETE:
+          
+          break;
+        case V4L2_FRMSIZE_TYPE_CONTINUOUS:
+          break;
+        case V4L2_FRMSIZE_TYPE_STEPWISE:
+          break;
+        }
+      fs.index++;
+      }
     
     gavl_array_splice_val_nocopy(ret, -1, 0, &val);
     }
@@ -910,6 +925,8 @@ static int dequeue_buffer(port_t * p, int memory,
     *timestamp += buf.timestamp.tv_usec;
     }
 
+  
+  
   //  p->bufs[buf.index].flags &= ~GAVL_V4L2_BUFFER_FLAG_QUEUED;
   
   return buf.index;
@@ -1311,7 +1328,8 @@ static void release_buffers_dmabuf(port_t * port, int count)
   }
 #endif
 
-gavl_v4l2_device_t * gavl_v4l2_device_open(const gavl_dictionary_t * dev)
+gavl_v4l2_device_t * gavl_v4l2_device_open(const gavl_dictionary_t * dev,
+                                           const gavl_dictionary_t * url_vars)
   {
   gavl_v4l2_device_t * ret = calloc(1, sizeof(*ret));
   
@@ -1354,7 +1372,13 @@ gavl_v4l2_device_t * gavl_v4l2_device_open(const gavl_dictionary_t * dev)
 
   ret->capture.ctx->flags |= (HW_CTX_FLAG_CREATOR | HW_CTX_FLAG_VIDEO);
   ret->capture.ctx->mode = GAVL_HW_FRAME_MODE_MAP;
-  
+
+  if(url_vars)
+    {
+    gavl_dictionary_copy(&ret->url_vars, url_vars);
+    fprintf(stderr, "Got url variables\n");
+    gavl_dictionary_dump(&ret->url_vars, 2);
+    }
   return ret;
 
   fail:
@@ -1864,6 +1888,128 @@ static int64_t get_capture_pts(gavl_v4l2_device_t * dev, int flags, gavl_time_t 
 #endif
   }
 
+/* Ultra simple h.264 frame parser */
+
+/* Minimal bit reader for Exp-Golomb decoding */
+struct bit_reader {
+const uint8_t *data;
+size_t size;      /* size in bytes */
+size_t pos;       /* position in bits */
+  };
+
+/* Returns the next bit (0 or 1), or -1 if the buffer is exhausted */
+static int read_bit(struct bit_reader *br)
+  {
+  int bit;
+
+  if ((br->pos >> 3) >= br->size)
+    return -1;
+
+  bit = (br->data[br->pos >> 3] >> (7 - (br->pos & 7))) & 1;
+  br->pos++;
+  return bit;
+  }
+
+/* Reads an unsigned Exp-Golomb coded value, returns -1 on error */
+static int64_t read_ue(struct bit_reader *br)
+  {
+  int leading_zeros;
+  int bit;
+  int b;
+  int i;
+  int64_t value;
+
+  leading_zeros = 0;
+  while ((bit = read_bit(br)) == 0) {
+  if (++leading_zeros > 31)
+    return -1;
+  }
+  if (bit < 0)
+    return -1;
+
+  value = 0;
+  for (i = 0; i < leading_zeros; i++) {
+  b = read_bit(br);
+  if (b < 0)
+    return -1;
+  value = (value << 1) | b;
+  }
+  return ((int64_t)1 << leading_zeros) - 1 + value;
+  }
+
+
+/* Returns 'I', 'P', 'B' or '?' for the first slice found in an Annex B buffer */
+static int detect_h264_frame_type(const uint8_t *buf, size_t len)
+  {
+  size_t i;
+  uint8_t nal_type;
+  struct bit_reader br;
+  int64_t slice_type;
+
+  for (i = 0; i + 4 < len; i++)
+    {
+    /* Find start code 00 00 01 (also matches the tail of 00 00 00 01) */
+    if (buf[i] != 0 || buf[i + 1] != 0 || buf[i + 2] != 1)
+      continue;
+    
+    nal_type = buf[i + 3] & 0x1F;
+    if (nal_type != 1 && nal_type != 5)
+      continue;   /* skip SPS, PPS, SEI, AUD, ... */
+    
+    br.data = buf + i + 4;
+    br.size = len - (i + 4);
+    br.pos  = 0;
+    
+    if (read_ue(&br) < 0)               /* first_mb_in_slice */
+      return '?';
+    
+    slice_type = read_ue(&br);          /* slice_type */
+    if (slice_type < 0)
+      return '?';
+    
+    switch (slice_type % 5)
+      {
+      case 0:  return GAVL_PACKET_TYPE_P;
+      case 1:  return GAVL_PACKET_TYPE_B;
+      case 2:  return GAVL_PACKET_TYPE_I | GAVL_PACKET_KEYFRAME;
+      default: return 0;   /* SP / SI, practically unused */
+      }
+    }
+  return 0;
+  }
+
+/* NAL unit types */
+#define H264_NAL_TYPE_MASK  0x1F
+#define H264_NAL_TYPE_SPS   7
+
+static int parse_h264_header(const uint8_t *buf, size_t len, gavl_dictionary_t * dict)
+  {
+  int i;
+  const uint8_t *nal;
+    
+  for(i = 0; i + 6 < len; i++)
+    {
+    /* Start code 00 00 01 (also matches the tail of 00 00 00 01) */
+    if (buf[i] != 0 || buf[i + 1] != 0 || buf[i + 2] != 1)
+      continue;
+    
+    nal = buf + i + 3;
+    if((nal[0] & H264_NAL_TYPE_MASK) && H264_NAL_TYPE_SPS)
+      {
+      int profile_idc      = nal[1];
+      int constraint_flags = nal[2];
+      int level_idc        = nal[3];
+
+      gavl_h264_get_profile_level(profile_idc,
+                                  constraint_flags,
+                                  level_idc, dict);
+      return 1;
+      }
+    
+    }
+  return 0;
+  }
+
 
 static gavl_source_status_t read_packet_capture(void * priv, gavl_packet_t ** p)
   {
@@ -1875,22 +2021,26 @@ static gavl_source_status_t read_packet_capture(void * priv, gavl_packet_t ** p)
   int flags;
   gavl_time_t pts = 0;
 
+  //  fprintf(stderr, "Read packet...");
+
   if((dev->capture.cur_idx >= 0) && (dev->capture.bufs[dev->capture.cur_idx].flags & GAVL_V4L2_BUFFER_FLAG_VALID))
     {
     if(p)
       {
       *p = &dev->capture.packet;
+      // gavl_packet_copy(*p, &dev->capture.packet);
+      (*p)->position = dev->capture.frame_counter++;
       dev->capture.bufs[dev->capture.cur_idx].flags &= ~GAVL_V4L2_BUFFER_FLAG_VALID;
       }
     
     return GAVL_SOURCE_OK;
     }
-    
+  
   done_buffer_capture(dev);
 
   events = POLLIN;
 
-  //  fprintf(stderr, "Poll...");
+  // fprintf(stderr, "Poll...");
   
   if(!do_poll(dev, events, &revents) ||
      !(revents & POLLIN))
@@ -1907,20 +2057,52 @@ static gavl_source_status_t read_packet_capture(void * priv, gavl_packet_t ** p)
   gavl_packet_init(&dev->capture.packet);
   
   dev->capture.packet.buf.buf = dev->capture.bufs[dev->capture.cur_idx].ptrs[0];
-  dev->capture.packet.buf.len = dev->capture.bufs[dev->capture.cur_idx].buf.bytesused;
+  dev->capture.packet.buf.len = dev->capture.bufs[dev->capture.cur_idx].bytesused;
 
   if(flags & V4L2_BUF_FLAG_KEYFRAME)
-    dev->capture.packet.flags |= GAVL_PACKET_KEYFRAME;  
+    {
+    dev->capture.packet.flags |= GAVL_PACKET_KEYFRAME | GAVL_PACKET_TYPE_I;
+    }
+  else if(flags & V4L2_BUF_FLAG_PFRAME)
+    {
+    dev->capture.packet.flags |= GAVL_PACKET_TYPE_P;
+    }
+  else if(flags & V4L2_BUF_FLAG_BFRAME)
+    {
+    dev->capture.packet.flags |= GAVL_PACKET_TYPE_B;
+    }
+  /* Camera delivers H.264, driver passes it through */
+  else if(dev->capture.ci.id == GAVL_CODEC_ID_H264)
+    {
+    dev->capture.packet.flags |= detect_h264_frame_type(dev->capture.packet.buf.buf,
+                                                        dev->capture.packet.buf.len);
+    }
+  
+  if(dev->capture.ci.id == GAVL_CODEC_ID_H264)
+    {
+    if(!(dev->flags & GOT_PROFILE_LEVEL))
+      {
+      parse_h264_header(dev->capture.packet.buf.buf,
+                        dev->capture.packet.buf.len,
+                        gavl_stream_get_metadata_nc(dev->s));
+      dev->flags |= GOT_PROFILE_LEVEL;
+      }
+    }
   
   dev->capture.packet.pts = get_capture_pts(dev, flags, pts);
   
-  //  fprintf(stderr, "Dequeued buffer %d (%d bytes)\n", idx, dev->capture.current_buf->bytesused);
+  // fprintf(stderr, "Dequeued buffer %d (%d bytes)\n", idx, dev->capture.packet.buf.len);
   //  gavl_packet_dump(&dev->capture.packet);
 
   if(p)
+    {
     *p = &dev->capture.packet;
+  //    gavl_packet_copy(*p, &dev->capture.packet);
+    (*p)->position = dev->capture.frame_counter++;
+    }
   else
     dev->capture.bufs[dev->capture.cur_idx].flags |= GAVL_V4L2_BUFFER_FLAG_VALID;
+
   
   return GAVL_SOURCE_OK;
   }
@@ -1976,12 +2158,25 @@ static gavl_source_status_t read_frame_capture(void * priv, gavl_video_frame_t *
   return GAVL_SOURCE_OK;
   }
 
+static uint32_t parse_fourcc(const char * str)
+  {
+  if(strlen(str) == 4)
+    return GAVL_MK_FOURCC(str[0], str[1], str[2], str[3]);
+  else
+    return strtoul(str, NULL, 0);
+  }
+                  
+
 int gavl_v4l2_device_init_capture(gavl_v4l2_device_t * dev, gavl_dictionary_t * stream)
   {
   int caps = 0;
   uint32_t pixelformat;
   int ret = 0;
-
+  const char * arg_w;
+  const char * arg_h;
+  const char * arg_pfmt;
+  const char * arg_rate;
+  
   dev->s = stream;
 
   if(gavl_dictionary_get_int(&dev->dev, GAVL_V4L2_CAPABILITIES, &caps) &&
@@ -2001,11 +2196,50 @@ int gavl_v4l2_device_init_capture(gavl_v4l2_device_t * dev, gavl_dictionary_t * 
     goto fail;
     }
 
+  arg_w = gavl_dictionary_get_string(&dev->url_vars, "w");
+  arg_h = gavl_dictionary_get_string(&dev->url_vars, "h");
+  arg_pfmt = gavl_dictionary_get_string(&dev->url_vars, "pfmt");
+  arg_rate = gavl_dictionary_get_string(&dev->url_vars, "rate");
+    
   /* TODO: Configure format */
+  if((arg_w && arg_h) || arg_pfmt)
+    {
+    if(dev->capture.buf_type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE)
+      {
+      struct v4l2_pix_format_mplane * pix_mp = &dev->capture.fmt.fmt.pix_mp;
+      if(arg_w)
+        {
+        pix_mp->width = atoi(arg_w);
+        pix_mp->height = atoi(arg_h);
+        }
+
+      if(arg_pfmt)
+        pix_mp->pixelformat = parse_fourcc(arg_pfmt);
+      
+      }
+    else
+      {
+      struct v4l2_pix_format * pix = &dev->capture.fmt.fmt.pix;
+      if(arg_w)
+        {
+        pix->width = atoi(arg_w);
+        pix->height = atoi(arg_h);
+        }
+
+      if(arg_pfmt)
+        pix->pixelformat = parse_fourcc(arg_pfmt);
+      }
+    }
   
   if(my_ioctl(dev->fd, VIDIOC_S_FMT, &dev->capture.fmt) == -1)
     {
     gavl_log(GAVL_LOG_ERROR, LOG_DOMAIN, "VIDIOC_S_FMT failed: %s", strerror(errno));
+    goto fail;
+    }
+
+  if(my_ioctl(dev->fd, VIDIOC_G_FMT, &dev->capture.fmt) == -1)
+    {
+    gavl_log(GAVL_LOG_ERROR, LOG_DOMAIN, "VIDIOC_G_FMT failed: %s", strerror(errno));
     goto fail;
     }
 
@@ -2038,12 +2272,7 @@ int gavl_v4l2_device_init_capture(gavl_v4l2_device_t * dev, gavl_dictionary_t * 
 
     if(dev->capture.ci.id == GAVL_CODEC_ID_EXTENDED)
       {
-      /* Fourccs in v4l2 are swapped */
-      dev->capture.ci.codec_tag =
-        ((pixelformat & 0x000000ff) << 24) |
-        ((pixelformat & 0x0000ff00) << 8) |
-        ((pixelformat & 0x00ff0000) >> 8) |
-        ((pixelformat & 0xff000000) >> 24);
+      dev->capture.ci.codec_tag = pixelformat;
       }
     
     gavl_stream_set_compression_info(stream, &dev->capture.ci);
@@ -2061,40 +2290,6 @@ int gavl_v4l2_device_init_capture(gavl_v4l2_device_t * dev, gavl_dictionary_t * 
   gavl_video_format_copy(gavl_stream_get_video_format_nc(stream),
                          &dev->capture.format);
 
-#if 0  
-  /* Request buffers */
-  if(!(dev->capture.num_bufs = request_buffers_mmap(&dev->capture, 2)))
-    goto fail;
-
-  if(dev->capture.ci.id == GAVL_CODEC_ID_NONE)
-    init_frame_pool(&dev->capture);
-  
-  /* Queue frames */
-  for(i = 0; i < dev->capture.num_bufs; i++)
-    queue_frame_capture(dev, i);
-
-  init_capture_context(dev);
-  
-  if(dev->capture.ci.id != GAVL_CODEC_ID_NONE)
-    {
-    /* Compressed capture */
-    dev->psrc_priv = gavl_packet_source_create(read_packet_capture, dev, GAVL_SOURCE_SRC_ALLOC, stream);
-    }
-  else
-    {
-    /* Uncompressed capture */
-    dev->vsrc_priv = gavl_video_source_create(read_frame_capture, dev, GAVL_SOURCE_SRC_ALLOC,
-                                              &dev->capture.format);
-    
-    }
-
-
-  if(dev->capture.ci.id == GAVL_CODEC_ID_NONE)
-    {
-    for(i = 0; i < dev->capture.num_bufs; i++)
-      sem_post(&dev->capture.ctx->reftab->free_buffers);
-    }
-#endif
   
   ret = 1;
   fail:
@@ -2109,7 +2304,7 @@ int gavl_v4l2_device_start_capture(gavl_v4l2_device_t * dev)
 #if 1
   int i;
   /* Request buffers */
-  if(!(dev->capture.num_bufs = request_buffers_mmap(&dev->capture, 2)))
+  if(!(dev->capture.num_bufs = request_buffers_mmap(&dev->capture, 8)))
     return 0;
 
   if(dev->capture.ci.id == GAVL_CODEC_ID_NONE)
@@ -2124,7 +2319,8 @@ int gavl_v4l2_device_start_capture(gavl_v4l2_device_t * dev)
   if(dev->capture.ci.id != GAVL_CODEC_ID_NONE)
     {
     /* Compressed capture */
-    dev->psrc_priv = gavl_packet_source_create(read_packet_capture, dev, GAVL_SOURCE_SRC_ALLOC, dev->s);
+    //    dev->psrc_priv = gavl_packet_source_create(read_packet_capture, dev, GAVL_SOURCE_SRC_ALLOC, dev->s);
+    dev->psrc_priv = gavl_packet_source_create(read_packet_capture, dev, 0, dev->s);
     }
   else
     {
@@ -2358,7 +2554,7 @@ static int check_compat(const gavl_dictionary_t * device,
   if(!(level = gavl_dictionary_get_string(dict, GAVL_META_LEVEL)))
     goto fail;
 
-  dev = gavl_v4l2_device_open(device);
+  dev = gavl_v4l2_device_open(device, NULL);
   
   switch(codec_id)
     {
@@ -3075,6 +3271,8 @@ void gavl_v4l2_device_close(gavl_v4l2_device_t * dev)
     release_buffers_mmap(dev, dev->capture.buf_type, dev->capture.num_bufs);
   
   gavl_dictionary_free(&dev->dev);
+  gavl_dictionary_free(&dev->url_vars);
+  gavl_array_free(&dev->buffer_formats);
   
 #if 0  
   if(dev->hwctx_dmabuf)
@@ -3356,7 +3554,7 @@ static const struct
   gavl_pixelformat_t pixelformat;
   gavl_codec_id_t codec_id;
   uint32_t           drm;
-  int shuffle_indices[GAVL_MAX_COLOR_CHANNELS];
+  //  int shuffle_indices[GAVL_MAX_COLOR_CHANNELS];
   }
 pixelformats[] =
   {
@@ -3367,8 +3565,8 @@ pixelformats[] =
     // #define V4L2_PIX_FMT_RGB565  v4l2_fourcc('R','G','B','P') /* 16  RGB-5-6-5     */
     // #define V4L2_PIX_FMT_RGB555X v4l2_fourcc('R','G','B','Q') /* 16  RGB-5-5-5 BE  */
     // #define V4L2_PIX_FMT_RGB565X v4l2_fourcc('R','G','B','R') /* 16  RGB-5-6-5 BE  */
-    // #define V4L2_PIX_FMT_BGR24   v4l2_fourcc('B','G','R','3') /* 24  BGR-8-8-8     */
 
+    // #define V4L2_PIX_FMT_BGR24   v4l2_fourcc('B','G','R','3') /* 24  BGR-8-8-8     */
     { V4L2_PIX_FMT_BGR24, GAVL_BGR_24, GAVL_CODEC_ID_NONE, DRM_FORMAT_BGR888 },
     // #define V4L2_PIX_FMT_RGB24   v4l2_fourcc('R','G','B','3') /* 24  RGB-8-8-8     */
     { V4L2_PIX_FMT_RGB24, GAVL_RGB_24, GAVL_CODEC_ID_NONE, DRM_FORMAT_RGB888 },
@@ -3382,27 +3580,29 @@ pixelformats[] =
     { V4L2_PIX_FMT_BGR32, GAVL_BGR_32, GAVL_CODEC_ID_NONE, DRM_FORMAT_BGRX8888 },
     // #define V4L2_PIX_FMT_RGB32   v4l2_fourcc('R','G','B','4') /* 32  RGB-8-8-8-8   */
     { V4L2_PIX_FMT_RGB32, GAVL_RGB_32, GAVL_CODEC_ID_NONE, DRM_FORMAT_RGBX8888 },
-    //#define V4L2_PIX_FMT_BGRX32  v4l2_fourcc('R', 'X', '2', '4') /* 32  XBGR-8-8-8-8  */
-    { V4L2_PIX_FMT_BGRX32, GAVL_BGR_32, GAVL_CODEC_ID_NONE, DRM_FORMAT_RGBX8888 },
-    
-#if 1
-    
-    //#define V4L2_PIX_FMT_ABGR32  v4l2_fourcc('A', 'R', '2', '4') /* 32  BGRA-8-8-8-8  */
-    { V4L2_PIX_FMT_ABGR32, GAVL_RGBA_32, GAVL_CODEC_ID_NONE, DRM_FORMAT_ARGB8888, { 3, 2, 1, 0 } },
 
     //#define V4L2_PIX_FMT_XBGR32  v4l2_fourcc('X', 'R', '2', '4') /* 32  BGRX-8-8-8-8  */
-    { V4L2_PIX_FMT_XBGR32, GAVL_RGB_32, GAVL_CODEC_ID_NONE, DRM_FORMAT_XRGB8888, { 3, 2, 1, 0 } },
+    { V4L2_PIX_FMT_XBGR32, GAVL_BGR_32, GAVL_CODEC_ID_NONE, DRM_FORMAT_XRGB8888 },
+    
+#if 1
+
+    //#define V4L2_PIX_FMT_BGRX32  v4l2_fourcc('R', 'X', '2', '4') /* 32  XBGR-8-8-8-8  */
+    { V4L2_PIX_FMT_BGRX32, GAVL_PIXELFORMAT_EXTENDED, GAVL_CODEC_ID_NONE, DRM_FORMAT_RGBX8888 },
+
+    
+    //#define V4L2_PIX_FMT_ABGR32  v4l2_fourcc('A', 'R', '2', '4') /* 32  BGRA-8-8-8-8  */
+    { V4L2_PIX_FMT_ABGR32, GAVL_PIXELFORMAT_EXTENDED, GAVL_CODEC_ID_NONE, DRM_FORMAT_ARGB8888 },
+
 
     //#define V4L2_PIX_FMT_BGRA32  v4l2_fourcc('R', 'A', '2', '4') /* 32  ABGR-8-8-8-8  */
-    { V4L2_PIX_FMT_BGRA32, GAVL_RGBA_32, GAVL_CODEC_ID_NONE, DRM_FORMAT_RGBA8888, { 2, 1, 0, 3 } },
+    { V4L2_PIX_FMT_BGRA32, GAVL_PIXELFORMAT_EXTENDED, GAVL_CODEC_ID_NONE, DRM_FORMAT_RGBA8888 },
 
     //#define V4L2_PIX_FMT_ARGB32  v4l2_fourcc('B', 'A', '2', '4') /* 32  ARGB-8-8-8-8  */
-    { V4L2_PIX_FMT_ARGB32, GAVL_RGBA_32, GAVL_CODEC_ID_NONE, DRM_FORMAT_BGRA8888, { 1, 2, 3, 0 } },
+    { V4L2_PIX_FMT_ARGB32, GAVL_PIXELFORMAT_EXTENDED, GAVL_CODEC_ID_NONE, DRM_FORMAT_BGRA8888 },
 
     //#define V4L2_PIX_FMT_XRGB32  v4l2_fourcc('B', 'X', '2', '4') /* 32  XRGB-8-8-8-8  */
-    { V4L2_PIX_FMT_XRGB32, GAVL_RGB_32, GAVL_CODEC_ID_NONE, DRM_FORMAT_BGRX8888, { 1, 2, 3, 0 } },
-
-
+    { V4L2_PIX_FMT_XRGB32, GAVL_PIXELFORMAT_EXTENDED, GAVL_CODEC_ID_NONE, DRM_FORMAT_BGRX8888 },
+    
 #endif
 
     { V4L2_PIX_FMT_GREY, GAVL_GRAY_8,  GAVL_CODEC_ID_NONE, DRM_FORMAT_R8 },

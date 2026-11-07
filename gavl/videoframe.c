@@ -514,6 +514,7 @@ void gavl_video_frame_clear_mask(gavl_video_frame_t * frame,
         }
       break;
     case GAVL_PIXELFORMAT_NONE:
+    case GAVL_PIXELFORMAT_EXTENDED:
       break;
     }
   }
@@ -891,6 +892,7 @@ static flip_scanline_func find_flip_scanline_func(gavl_pixelformat_t csp)
       return flip_scanline_uyvy;
       break;
     case GAVL_PIXELFORMAT_NONE:
+    case GAVL_PIXELFORMAT_EXTENDED:
       break;
     }
   return NULL;
@@ -1559,6 +1561,8 @@ void gavl_video_frame_fill(gavl_video_frame_t * frame,
                           packed_64[1], packed_64[2]);
       fill_planar_16(frame, format, packed_64);
       break;
+    case GAVL_PIXELFORMAT_EXTENDED:
+      return;
     case GAVL_PIXELFORMAT_NONE:
       fprintf(stderr, "Pixelformat not specified for video frame\n");
       return;

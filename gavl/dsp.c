@@ -45,6 +45,11 @@ static void init_table(gavl_dsp_context_t* ctx)
     gavl_dsp_init_sse(&ctx->funcs, ctx->quality);
 #endif       
 
+#ifdef HAVE_NEON
+  if(ctx->accel_flags & GAVL_ACCEL_NEON)
+    gavl_dsp_init_neon(&ctx->funcs, ctx->quality);
+#endif       
+
 
   }
 

@@ -770,7 +770,7 @@ static void shift_down_copy_16_c(void * _dst, const void * _src, int num, int bi
     }
   }
 
-static void shuffle_8_4_c(void * dst1, const void * src1, int num, int * indices)
+static void shuffle_8_4_c(void * dst1, const void * src1, int num, const int * indices)
   {
   const uint8_t * src = src1;
   uint8_t * dst = dst1;
@@ -795,7 +795,7 @@ static void shuffle_8_4_c(void * dst1, const void * src1, int num, int * indices
     }
   }
 
-static void shuffle_16_4_c(void * dst1, const void * src1, int num, int * indices)
+static void shuffle_16_4_c(void * dst1, const void * src1, int num, const int * indices)
   {
   const uint16_t * src = src1;
   uint16_t * dst = dst1;
@@ -812,7 +812,86 @@ static void shuffle_16_4_c(void * dst1, const void * src1, int num, int * indice
     dst += 4;
 
     }
+  }
+
+static void interleave_8_2_c(void * _dst, const void * _src1, const void * _src2, int num)
+  {
+  uint8_t * dst = _dst;
+  const uint8_t * src1 = _src1;
+  const uint8_t * src2 = _src2;
+
+  num++;
+
+  while(--num)
+    {
+    dst[0] = *src1;
+    dst[1] = *src2;
+    src1++;
+    src2++;
+    dst+=2;
+    }
   
+  }
+
+static void interleave_16_2_c(void * _dst, const void * _src1, const void * _src2, int num)
+  {
+  uint16_t * dst = _dst;
+  const uint16_t * src1 = _src1;
+  const uint16_t * src2 = _src2;
+  
+  num++;
+
+  while(--num)
+    {
+    dst[0] = *src1;
+    dst[1] = *src2;
+    src1++;
+    src2++;
+    dst+=2;
+    }
+  
+  }
+
+
+  /*
+   *  Deinterleave. Num is the number of elements in dst1 and dst2
+   */
+  
+static void deinterleave_8_2_c(void * _dst1, void * _dst2, const void * _src, int num)
+  {
+  uint8_t * dst1 = _dst1;
+  uint8_t * dst2 = _dst2;
+  const uint8_t * src  = _src;
+
+  num++;
+
+  while(--num)
+    {
+    *dst1 = src[0];
+    *dst2 = src[1];
+    dst1++;
+    dst2++;
+    src+=2;
+    }
+  
+  }
+
+static void deinterleave_16_2_c(void * _dst1, void * _dst2, const void * _src, int num)
+  {
+  uint16_t * dst1 = _dst1;
+  uint16_t * dst2 = _dst2;
+  const uint16_t * src  = _src;
+
+  num++;
+
+  while(--num)
+    {
+    *dst1 = src[0];
+    *dst2 = src[1];
+    dst1++;
+    dst2++;
+    src+=2;
+    }
   
   }
 
@@ -870,5 +949,11 @@ void gavl_dsp_init_c(gavl_dsp_funcs_t * funcs,
   
   funcs->shuffle_8_4        = shuffle_8_4_c;
   funcs->shuffle_16_4       = shuffle_16_4_c;
+
+  funcs->interleave_16_2    = interleave_16_2_c;
+  funcs->interleave_8_2    = interleave_8_2_c;
+
+  funcs->deinterleave_16_2    = deinterleave_16_2_c;
+  funcs->deinterleave_8_2    = deinterleave_8_2_c;
   
   }

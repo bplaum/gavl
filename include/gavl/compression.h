@@ -65,8 +65,12 @@ typedef struct gavl_io_s gavl_io_t;
 /** \brief Only in uncompressed gavf streams: Specifies that multibyte numbers are big endian */
 #define GAVL_COMPRESSION_BIG_ENDIAN         (1<<4)
 
-#define GAVL_MK_FOURCC(a, b, c, d) ((a<<24)|(b<<16)|(c<<8)|d)
-
+  // #define GAVL_MK_FOURCC(a, b, c, d) ((a<<24)|(b<<16)|(c<<8)|d)
+  
+#define GAVL_MK_FOURCC(a, b, c, d) \
+  ((uint32_t)(a) | ((uint32_t)(b) << 8) |               \
+   ((uint32_t)(c) << 16) | ((uint32_t)(d) << 24))
+  
 typedef struct gavl_compression_info_s gavl_compression_info_t;
 
   

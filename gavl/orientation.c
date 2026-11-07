@@ -396,6 +396,7 @@ void gavl_video_format_normalize_orientation(gavl_video_format_t * in_format,
     case GAVL_YUVJ_444_P:
     case GAVL_YUV_410_P:
     case GAVL_PIXELFORMAT_NONE:
+    case GAVL_PIXELFORMAT_EXTENDED:
       break;
     case GAVL_YUY2:
     case GAVL_UYVY:

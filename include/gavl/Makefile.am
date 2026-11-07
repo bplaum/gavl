@@ -4,6 +4,7 @@ chapterlist.h \
 compression.h \
 connectors.h \
 edl.h \
+extpfmt.h \
 gavldefs.h \
 gavldsp.h \
 gavl.h \

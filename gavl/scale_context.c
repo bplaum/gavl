@@ -86,6 +86,7 @@ static gavl_video_scale_scanline_func get_func(gavl_scale_func_tab_t * tab,
   switch(pixelformat)
     {
     case GAVL_PIXELFORMAT_NONE:
+    case GAVL_PIXELFORMAT_EXTENDED:
       break;
     case GAVL_RGB_15:
     case GAVL_BGR_15:
@@ -195,6 +196,7 @@ static void get_minmax(gavl_pixelformat_t pixelformat,
   switch(pixelformat)
     {
     case GAVL_PIXELFORMAT_NONE:
+    case GAVL_PIXELFORMAT_EXTENDED:
       break;
     case GAVL_RGB_15:
     case GAVL_BGR_15:

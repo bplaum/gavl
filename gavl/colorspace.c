@@ -85,7 +85,8 @@ const pixelformat_tab_t pixelformat_tab[] =
     { GAVL_YUV_444_P_16, "YUV 444 Planar (16 bit)", "yuv444p16" },
     { GAVL_YUVJ_420_P, "YUVJ 420 Planar",           "yuvj420p8" },
     { GAVL_YUVJ_422_P, "YUVJ 422 Planar",           "yuvj422p8" },
-    { GAVL_YUVJ_444_P, "YUVJ 444 Planar",           "yuvj444p8" }
+    { GAVL_YUVJ_444_P, "YUVJ 444 Planar",           "yuvj444p8" },
+    { GAVL_PIXELFORMAT_EXTENDED, "Extended",        "extended" }
   };
 
 static const int num_pixelformats =

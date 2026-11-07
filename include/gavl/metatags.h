@@ -23,6 +23,8 @@
 #ifndef GAVL_METATAGS_H_INCLUDED
 #define GAVL_METATAGS_H_INCLUDED
 
+#include <gavl/utils.h>
+
 /** \defgroup metatags Defined metadata keys
  *  \ingroup metadata
  *
@@ -548,6 +550,11 @@
 #define GAVL_META_CLASS_BROADCAST           "item.broadcast"
 #define GAVL_META_CLASS_AUDIO_BROADCAST     "item.audio.broadcast"
 #define GAVL_META_CLASS_VIDEO_BROADCAST     "item.video.broadcast"
+
+#define gavl_meta_class_is_broadcast(klass) \
+  (gavl_string_starts_with(klass, "item.") && gavl_string_ends_with(klass, ".broadcast"))
+
+
 #define GAVL_META_CLASS_IMAGE               "item.image"
 
 // non-media file: This is given to filesystem objects, which contain no media
@@ -564,6 +571,12 @@
 // Stream comes from recording device
 #define GAVL_META_CLASS_AUDIO_RECORDER      "item.audio.recorder" 
 #define GAVL_META_CLASS_VIDEO_RECORDER      "item.video.recorder" 
+#define GAVL_META_CLASS_RECORDER            "item.recorder" 
+
+#define gavl_meta_class_is_recorder(klass) \
+  (gavl_string_starts_with(klass, "item.") && gavl_string_ends_with(klass, ".recorder"))
+
+
 
 /* Container values */
 #define GAVL_META_CLASS_CONTAINER           "container"       // Generic

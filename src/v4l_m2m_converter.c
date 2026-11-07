@@ -55,7 +55,7 @@ int main(int argc, char ** argv)
   fprintf(stderr, "Got device:\n");
   gavl_dictionary_dump(device_info, 2);
   
-  dev = gavl_v4l2_device_open(device_info);
+  dev = gavl_v4l2_device_open(device_info, NULL);
   
   memset(&in_fmt, 0, sizeof(in_fmt));
   memset(&out_fmt, 0, sizeof(out_fmt));
