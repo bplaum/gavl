@@ -703,6 +703,15 @@ char * gavl_value_to_string(const gavl_value_t * v)
     case GAVL_TYPE_STRING:
       return gavl_strdup(v->v.str);
       break;
+    case GAVL_TYPE_COLOR_RGB:
+      return gavl_sprintf("%f,%f,%f", v->v.color[0],v->v.color[1],v->v.color[2]);
+      break;
+    case GAVL_TYPE_COLOR_RGBA:
+      return gavl_sprintf("%f,%f,%f,%f", v->v.color[0],v->v.color[1],v->v.color[2],v->v.color[3]);
+      break;
+    case GAVL_TYPE_POSITION:
+      return gavl_sprintf("%f,%f", v->v.position[0],v->v.position[1]);
+      break;
     default:
       return NULL;
       break;
@@ -773,6 +782,11 @@ int gavl_value_from_string(gavl_value_t * v, const char * str)
     case GAVL_TYPE_COLOR_RGBA:
       {
       if(sscanf(str, "%lf,%lf,%lf,%lf", &v->v.color[0], &v->v.color[1], &v->v.color[2], &v->v.color[3]) == 4)
+        return 1;
+      }
+    case GAVL_TYPE_POSITION:
+      {
+      if(sscanf(str, "%lf,%lf", &v->v.position[0], &v->v.position[1]) == 2)
         return 1;
       }
     default:
