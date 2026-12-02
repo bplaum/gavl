@@ -290,7 +290,8 @@ void gavl_parameter_info_append_static(gavl_dictionary_t * params,
     }
   }
 
-static const gavl_dictionary_t* get_item_by_name(const gavl_dictionary_t* dict, const char * arr_name, const char * name)
+static const gavl_dictionary_t* get_item_by_name(const gavl_dictionary_t* dict, const char * arr_name, const char * name,
+                                                 int * idx)
   {
   int i;
   const gavl_array_t * arr;
@@ -305,19 +306,45 @@ static const gavl_dictionary_t* get_item_by_name(const gavl_dictionary_t* dict, 
     if((child = gavl_value_get_dictionary(&arr->entries[i])) &&
        (var = gavl_dictionary_get_string(child, GAVL_META_NAME)) &&
        !strcmp(var, name))
+      {
+      if(idx)
+        *idx = i;
+      
       return child;
+      }
     }
   return NULL;
   }
 
-const gavl_dictionary_t* gavl_parameter_get_param_by_name(const gavl_dictionary_t* params, const char * name)
+const gavl_dictionary_t*
+gavl_parameter_find_param_recursive(const gavl_dictionary_t* params, const char * name)
   {
-  return get_item_by_name(params, GAVL_PARAMETER_PARAMS, name);
+  int i, num;
+  const gavl_dictionary_t * ret;  
+
+  if((ret = get_item_by_name(params, GAVL_PARAMETER_PARAMS, name, NULL)))
+    return ret;
+  
+  num = gavl_parameter_num_sections(params);
+
+  for(i = 0; i < num; i++)
+    {
+    if((ret = gavl_parameter_find_param_recursive(gavl_parameter_get_section(params, i), name)))
+      return ret;
+    }
+  return NULL;
   }
 
-const gavl_dictionary_t* gavl_parameter_get_option_by_name(const gavl_dictionary_t* param, const char * name)
+const gavl_dictionary_t*
+gavl_parameter_get_param_by_name(const gavl_dictionary_t* params, const char * name, int * idx)
   {
-  return get_item_by_name(param, GAVL_PARAMETER_OPTIONS, name);
+  return get_item_by_name(params, GAVL_PARAMETER_PARAMS, name, idx);
+  }
+
+const gavl_dictionary_t*
+gavl_parameter_get_option_by_name(const gavl_dictionary_t* param, const char * name, int * idx)
+  {
+  return get_item_by_name(param, GAVL_PARAMETER_OPTIONS, name, idx);
   }
 
 gavl_type_t gavl_parameter_type_to_gavl(gavl_parameter_type_t type)
@@ -372,3 +399,71 @@ gavl_type_t gavl_parameter_type_to_gavl(gavl_parameter_type_t type)
   return GAVL_TYPE_UNDEFINED;
   }
 
+void
+gavl_parameter_parse_string(const char * str,
+                            char sep,
+                            gavl_dictionary_t * ret,
+                            const gavl_dictionary_t * params,
+                            gavl_dictionary_t * rest)
+  {
+  int i;
+  char ** vars;
+  const char * val;
+  
+  i = 0;
+
+  
+  vars = gavl_strbreak(str, sep);
+
+  if(!vars)
+    return;
+
+  while(vars[i])
+    {
+    char * pos;
+    
+    if((pos = strchr(vars[i], '=')))
+      {
+      *pos = '\0';
+      val = pos+1;
+      }
+    else
+      val = NULL;
+
+    if(params)
+      {
+      const gavl_dictionary_t * param;
+
+      if(!(param = gavl_parameter_find_param_recursive(params, vars[i])))
+        {
+        if(rest)
+          gavl_dictionary_set_string(rest, vars[i], val);
+        }
+      else
+        {
+        gavl_value_t gval;
+        gavl_value_init(&gval);
+        gval.type = gavl_parameter_type_to_gavl(gavl_parameter_info_get_type(param));
+
+        if(!val && ((gval.type == GAVL_TYPE_INT) || (gval.type == GAVL_TYPE_LONG)))
+          gavl_dictionary_set_int(ret, vars[i], 1);
+        else if(val && gavl_value_from_string(&gval, val))
+          gavl_dictionary_set_nocopy(ret, vars[i], &gval);
+        else
+          gavl_value_free(&gval);
+        }
+      }
+    else
+      {
+      if(!val)
+        gavl_dictionary_set_int(ret, vars[i], 1);
+      else
+        gavl_dictionary_set_string(ret, vars[i], val);
+      }
+    i++;
+    }
+  
+  gavl_strbreak_free(vars);
+
+  
+  }
