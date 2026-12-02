@@ -275,9 +275,12 @@ int gavl_dictionary_set_nocopy(gavl_dictionary_t * d, const char * name,
                                gavl_value_t * val)
   {
   int ret = dict_set(d, name, val, 0, 0);
-  if(!ret)
-    gavl_value_free(val);
-  gavl_value_init(val);
+  if(val)
+    {
+    if(!ret) // ret means value didn't change
+      gavl_value_free(val);
+    gavl_value_init(val);
+    }
   return ret;
   }
 
@@ -926,6 +929,16 @@ const gavl_dictionary_t * gavl_dictionary_get_recursive(const gavl_dictionary_t 
   return dict;
   }
 
+int gavl_dictionary_get_bool(const gavl_dictionary_t * d, const char * name)
+  {
+  int val = 0;
+
+  if(gavl_dictionary_get_int(d, name, &val))
+    return !!val;
+  else
+    return 0;
+  }
+
 gavl_dictionary_t * gavl_dictionary_get_recursive_create(gavl_dictionary_t * dict, const char * path)
   {
   int i = 0;
@@ -949,6 +962,8 @@ gavl_dictionary_t * gavl_dictionary_get_recursive_create(gavl_dictionary_t * dic
 
   return dict;
   }
+
+
 
 #if 0
 void gavl_dictionary_foreach_recursive()

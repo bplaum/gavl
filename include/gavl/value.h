@@ -74,6 +74,9 @@ GAVL_PUBLIC
 void gavl_dictionary_reset(gavl_dictionary_t * d);
 
 GAVL_PUBLIC
+int gavl_dictionary_get_bool(const gavl_dictionary_t * d, const char * name);
+
+GAVL_PUBLIC
 const char * gavl_dictionary_get_string(const gavl_dictionary_t * d,
                                         const char * name);
 
@@ -674,6 +677,14 @@ const char * gavl_string_array_get(const gavl_array_t * arr, int idx);
  
 GAVL_PUBLIC
 char * gavl_string_array_join(const gavl_array_t * arr, const char * glue);
+
+/* Arrays with integers */
+GAVL_PUBLIC
+int gavl_int_array_indexof(const gavl_array_t * arr, int val);
+
+GAVL_PUBLIC
+void gavl_int_array_append(gavl_array_t * arr, int val);
+
 
 /* For initializing values statically */
 #define GAVL_VALUE_INIT_INT(val)               { .type = GAVL_TYPE_INT, .v.i = val }

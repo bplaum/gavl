@@ -494,3 +494,25 @@ gavl_dictionary_t * gavl_array_append_dictionary(gavl_array_t * arr)
   return gavl_value_get_dictionary_nc(&arr->entries[arr->num_entries-1]);
   }
 
+int gavl_int_array_indexof(const gavl_array_t * arr, int val)
+  {
+  int i;
+
+  for(i = 0; i < arr->num_entries; i++)
+    {
+    int array_val = 0;
+
+    if(gavl_value_get_int(&arr->entries[i], &array_val) &&
+       (array_val == val))
+      return i;
+    }
+  return -1;
+  }
+
+void gavl_int_array_append(gavl_array_t * arr, int val)
+  {
+  gavl_value_t v;
+  gavl_value_init(&v);
+  gavl_value_set_int(&v, val);
+  gavl_array_splice_val_nocopy(arr, -1, 0, &v);
+  }
