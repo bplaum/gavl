@@ -921,11 +921,32 @@ int gavl_udp_socket_receive(int fd, uint8_t * data, int data_size,
 int gavl_udp_socket_send(int fd, const uint8_t * data, int data_size,
                        gavl_socket_address_t * addr)
   {
+  int result;
+  
   if(addr)
-    return (sendto(fd, data, data_size, 0 /* int flags */,
-                   (struct sockaddr *)&addr->addr, addr->len) == data_size);
+    result = sendto(fd, data, data_size, 0 /* int flags */,
+                    (struct sockaddr *)&addr->addr, addr->len);
   else
-    return (send(fd, data, data_size, 0) == data_size);
+    result = send(fd, data, data_size, 0);
+
+  if(result < 0)
+    {
+    if(addr)
+      {
+      char str[GAVL_SOCKET_ADDR_STR_LEN];
+      gavl_socket_address_to_string(addr, str);
+      gavl_log(GAVL_LOG_ERROR, LOG_DOMAIN, "Couldn't send %d bytes to UDP socket %d (address: %s): %s",
+               data_size, fd, str, strerror(errno));
+      }
+    else
+      gavl_log(GAVL_LOG_ERROR, LOG_DOMAIN, "Couldn't send %d bytes to UDP socket %d: %s",
+               data_size, fd, strerror(errno));
+    }
+  
+  if(result == data_size)
+    return 1;
+  else
+    return 0;
   }
 
 /* Unix domain server sockets including filename management and cleanup procedures */
