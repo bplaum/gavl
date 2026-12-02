@@ -27,6 +27,7 @@
 #include <gavl/gavl.h>
 #include <gavl/utils.h>
 #include <gavl/io.h>
+#include <gavl/parameter.h>
 
 #include <gavl/log.h>
 #define LOG_DOMAIN "urlvars"
@@ -34,41 +35,6 @@
 
 /* URI variables */
 
-/*
- *  Split off vars like path?var1=val1&var2=val2#fragment
- */
-
-static void url_vars_to_metadata(const char * pos, gavl_dictionary_t * vars)
-  {
-  int i;
-  char ** str;
-  i = 0;
-  
-  str = gavl_strbreak(pos, '&');
-
-  if(!str)
-    return;
-  
-  while(str[i])
-    {
-    char * key;
-    pos = strchr(str[i], '=');
-    if(!pos)
-      gavl_dictionary_set_int(vars, str[i], 1);
-    else
-      {
-      key = gavl_strndup(str[i], pos);
-      pos++;
-      
-      if(*key != '\0')
-        gavl_dictionary_set_string(vars, key, pos);
-      
-      free(key);
-      }
-    i++;
-    }
-  gavl_strbreak_free(str);
-  }
 
 void gavl_url_get_vars_c(const char * path,
                          gavl_dictionary_t * vars)
@@ -78,7 +44,7 @@ void gavl_url_get_vars_c(const char * path,
     return;
   pos++;
 
-  url_vars_to_metadata(pos, vars);
+  gavl_parameter_parse_string(pos, '&', vars, NULL, NULL);
   }
  
 void gavl_url_get_vars(char * path,
@@ -98,7 +64,7 @@ void gavl_url_get_vars(char * path,
   pos++;
 
   if(vars)
-    url_vars_to_metadata(pos, vars);
+    gavl_parameter_parse_string(pos, '&', vars, NULL, NULL);
   }
 
 char * gavl_url_append_vars(char * path,
