@@ -182,14 +182,19 @@ GAVL_PUBLIC
 const gavl_dictionary_t* gavl_parameter_get_option(const gavl_dictionary_t* param, int idx);
 
 GAVL_PUBLIC
-const gavl_dictionary_t* gavl_parameter_get_param_by_name(const gavl_dictionary_t* params, const char * name);
+const gavl_dictionary_t* gavl_parameter_get_param_by_name(const gavl_dictionary_t* params, const char * name, int * idx);
 
 GAVL_PUBLIC
-const gavl_dictionary_t* gavl_parameter_get_option_by_name(const gavl_dictionary_t* param, const char * name);
+const gavl_dictionary_t* gavl_parameter_get_option_by_name(const gavl_dictionary_t* param, const char * name, int * idx);
+
+GAVL_PUBLIC const gavl_dictionary_t*
+gavl_parameter_find_param_recursive(const gavl_dictionary_t* params, const char * name);
+
 
 GAVL_PUBLIC gavl_dictionary_t*
 gavl_parameter_append_section(gavl_dictionary_t* params, const char * name,
                               const char * label);
+
 GAVL_PUBLIC gavl_dictionary_t*
 gavl_parameter_append_option(gavl_dictionary_t* param, const char * name,
                              const char * label);
@@ -238,6 +243,23 @@ gavl_parameter_multi_get_config(const gavl_dictionary_t*);
 GAVL_PUBLIC int
 gavl_parameter_parameter_init_value(const gavl_dictionary_t * param,
                                     gavl_value_t * val);
+
+/*
+ * Parse parameters from URL variables or the commandline. The
+ * format is:
+ * param1=val1[<sep>param2=val2]...
+ * where <sep> can be '&' (for URLs) or ':' (for the commandline)
+ */
+
+GAVL_PUBLIC void
+gavl_parameter_parse_string(const char * str,
+                            char separator,
+                            gavl_dictionary_t * ret,
+                            /* Optional: Parse only supported parameters defined in params */
+                            const gavl_dictionary_t * params,
+                            /* Optional: Store unsupported parameters here: */
+                            gavl_dictionary_t * rest);
+
 
 
 #endif // GAVL_PARAMETER_H_INCLUDED
