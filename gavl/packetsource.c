@@ -90,62 +90,6 @@ void gavl_packet_source_set_pts_offset(gavl_packet_source_t * src, int64_t offse
   src->pts_offset = offset;
   }
 
-#if 0
-gavl_packet_source_t *
-gavl_packet_source_create_audio(gavl_packet_source_func_t func,
-                                void * priv, int src_flags,
-                                const gavl_compression_info_t * ci,
-                                const gavl_audio_format_t * afmt)
-  {
-  gavl_packet_source_t * ret = gavl_packet_source_create(func, priv, src_flags, NULL);
-  
-  gavl_compression_info_copy(&ret->ci, ci);
-  ret->flags |= FLAG_HAS_CI;
-
-  gavl_init_audio_stream(&ret->s);
-  gavl_audio_format_copy(gavl_stream_get_audio_format_nc(&ret->s), afmt);
-  
-  return ret;
-  }
-
-gavl_packet_source_t *
-gavl_packet_source_create_video(gavl_packet_source_func_t func,
-                                void * priv, int src_flags,
-                                const gavl_compression_info_t * ci,
-                                const gavl_video_format_t * vfmt,
-                                gavl_stream_type_t type)
-  {
-  gavl_packet_source_t * ret = gavl_packet_source_create(func, priv, src_flags, NULL);
-
-  if(type == GAVL_STREAM_VIDEO)
-    {
-    gavl_init_video_stream(&ret->s);
-    }
-  else if(type == GAVL_STREAM_OVERLAY)
-    {
-    gavl_init_overlay_stream(&ret->s);
-    }
-  
-  gavl_compression_info_copy(&ret->ci, ci);
-  ret->flags |= FLAG_HAS_CI;
-  
-  gavl_video_format_copy(gavl_stream_get_video_format_nc(&ret->s), vfmt);
-
-  return ret;
-  }
-
-gavl_packet_source_t *
-gavl_packet_source_create_text(gavl_packet_source_func_t func,
-                               void * priv, int src_flags,
-                               int timescale)
-  {
-  gavl_packet_source_t * ret = gavl_packet_source_create(func, priv, src_flags, NULL);
-  
-  ret->timescale = timescale;
-  return ret;
-  }
-#endif
-
 gavl_packet_source_t *
 gavl_packet_source_create_source(gavl_packet_source_func_t func,
                                  void * priv, int src_flags,
@@ -167,16 +111,6 @@ gavl_packet_source_set_lock_funcs(gavl_packet_source_t * src,
   src->lock_priv = priv;
   }
 
-#if 0
-const gavl_compression_info_t *
-gavl_packet_source_get_ci(gavl_packet_source_t * s)
-  {
-  if(!(s->flags & FLAG_HAS_CI) && !(gavl_stream_get_compression_info(&s->s, &s->ci)))
-    return NULL;
-  else
-    return &s->ci;
-  }
-#endif
 
 const gavl_dictionary_t *
 gavl_packet_source_get_stream(gavl_packet_source_t * s)
