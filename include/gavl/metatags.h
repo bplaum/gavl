@@ -326,6 +326,11 @@
 #define GAVL_META_SRC              "src"
 
 
+/* Boolean (specifies if the source is a real time source) */
+
+#define GAVL_META_REALTIME         "RealTime"
+
+
 /* Total tracks of the logical parent */
 #define GAVL_META_TOTAL_TRACKS     "TotalTracks"
 
