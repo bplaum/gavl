@@ -103,7 +103,9 @@
 #define DMABUF_CHECKED      (1<<6)
 #define DMABUF_SUPPORTED    (1<<7)
 #define GOT_LAST            (1<<8)
-#define GOT_PROFILE_LEVEL   (1<<9)
+
+/* Got enough parameters fromn the compressed stream */
+#define GOT_STREAM_FORMAT   (1<<9)
 
 
 #define GAVL_V4L2_BUFFER_FLAG_QUEUED (1<<0)
@@ -248,7 +250,6 @@ static void init_capture_context(gavl_v4l2_device_t * dev)
     p->format.hwctx = p->ctx;
     gavl_video_format_copy(&p->ctx->vfmt, &p->format);
     }
-  
   }
 
 static void init_output_context(gavl_v4l2_device_t * dev)
@@ -2010,6 +2011,95 @@ static int parse_h264_header(const uint8_t *buf, size_t len, gavl_dictionary_t *
   return 0;
   }
 
+static gavl_pixelformat_t parse_jpeg_header(const uint8_t *buf, size_t len)
+  {
+  size_t pos = 2; /* skip SOI */
+
+  if (len < 4 || buf[0] != 0xFF || buf[1] != 0xD8)
+    return GAVL_PIXELFORMAT_NONE;
+
+  while (pos + 4 <= len)
+    {
+    uint8_t marker;
+    size_t seg_len;
+    
+    if (buf[pos] != 0xFF)
+      {
+      pos++;
+      continue;
+      }
+    marker = buf[pos + 1];
+    
+    /* Fill bytes and markers without a length field */
+    if (marker == 0xFF)
+      {
+      pos++;
+      continue;
+      }
+
+    if (marker == 0x00 || marker == 0x01 ||
+      (marker >= 0xD0 && marker <= 0xD8))
+      {
+      pos += 2;
+      continue;
+      }
+    
+    if (marker == 0xDA || marker == 0xD9) /* SOS/EOI before SOF */
+      return GAVL_PIXELFORMAT_NONE;
+    
+    seg_len = ((size_t)buf[pos + 2] << 8) | buf[pos + 3];
+
+    /* SOF0..SOF15, excluding DHT (C4), JPG (C8) and DAC (CC) */
+    if (marker >= 0xC0 && marker <= 0xCF &&
+        marker != 0xC4 && marker != 0xC8 && marker != 0xCC)
+      {
+      const uint8_t *sof = buf + pos + 4;
+      int ncomp;
+      int h_y, v_y, h_c, v_c;
+      
+      if (pos + 4 + 6 > len)
+        return GAVL_PIXELFORMAT_NONE;
+#if 0
+      if (height)
+        *height = (sof[1] << 8) | sof[2];
+      if (width)
+        *width = (sof[3] << 8) | sof[4];
+#endif
+      ncomp = sof[5];
+      
+      if (ncomp == 1)
+        return GAVL_GRAY_8;
+      if (ncomp != 3 || pos + 4 + 6 + 3 * 3 > len)
+        return GAVL_PIXELFORMAT_NONE;
+      
+      /* Component entries: id, sampling (H<<4 | V), quant table */
+      h_y = sof[6 + 1] >> 4;
+      v_y = sof[6 + 1] & 0x0F;
+      h_c = sof[6 + 3 + 1] >> 4;
+      v_c = sof[6 + 3 + 1] & 0x0F;
+      
+      if (h_c == 0 || v_c == 0)
+        return GAVL_PIXELFORMAT_NONE;
+      
+      if(h_y == h_c && v_y == v_c)
+        return GAVL_YUVJ_444_P;
+
+      if(h_y == 2 * h_c && v_y == v_c)
+        return GAVL_YUVJ_422_P;
+
+      if(h_y == 2 * h_c && v_y == 2 * v_c)
+        return GAVL_YUVJ_420_P;
+#if 0
+      if(h_y == h_c && v_y == 2 * v_c) return SUBSAMP_440;
+      if(h_y == 4 * h_c && v_y == v_c) return SUBSAMP_411;
+#endif
+      return GAVL_PIXELFORMAT_NONE;
+      }
+    
+    pos += 2 + seg_len;
+    }
+  return GAVL_PIXELFORMAT_NONE;
+  }
 
 static gavl_source_status_t read_packet_capture(void * priv, gavl_packet_t ** p)
   {
@@ -2080,12 +2170,21 @@ static gavl_source_status_t read_packet_capture(void * priv, gavl_packet_t ** p)
   
   if(dev->capture.ci.id == GAVL_CODEC_ID_H264)
     {
-    if(!(dev->flags & GOT_PROFILE_LEVEL))
+    if(!(dev->flags & GOT_STREAM_FORMAT))
       {
       parse_h264_header(dev->capture.packet.buf.buf,
                         dev->capture.packet.buf.len,
                         gavl_stream_get_metadata_nc(dev->s));
-      dev->flags |= GOT_PROFILE_LEVEL;
+      dev->flags |= GOT_STREAM_FORMAT;
+      }
+    }
+  else if(dev->capture.ci.id == GAVL_CODEC_ID_JPEG)
+    {
+    if(!(dev->flags & GOT_STREAM_FORMAT))
+      {
+      dev->capture.format.pixelformat = parse_jpeg_header(dev->capture.packet.buf.buf,
+                                                          dev->capture.packet.buf.len);      
+      dev->flags |= GOT_STREAM_FORMAT;
       }
     }
   
@@ -2301,7 +2400,7 @@ int gavl_v4l2_device_start_capture(gavl_v4l2_device_t * dev)
   {
   gavl_stream_stats_t stats;
 
-#if 1
+  //#if 1
   int i;
   /* Request buffers */
   if(!(dev->capture.num_bufs = request_buffers_mmap(&dev->capture, 8)))
@@ -2316,6 +2415,40 @@ int gavl_v4l2_device_start_capture(gavl_v4l2_device_t * dev)
 
   init_capture_context(dev);
   
+  
+  if(dev->capture.ci.id == GAVL_CODEC_ID_NONE)
+    {
+    for(i = 0; i < dev->capture.num_bufs; i++)
+      sem_post(&dev->capture.ctx->reftab->free_buffers);
+    }
+  // #endif
+
+
+  
+  gavl_stream_stats_init(&stats);
+  
+  if(!stream_on(dev, dev->capture.buf_type))
+    return 0;
+  
+  /* Peek frames and set initial timestamps */
+  if(dev->capture.ci.id != GAVL_CODEC_ID_NONE)
+    {
+    read_packet_capture(dev, NULL);
+    stats.pts_start = dev->capture.packet.pts;
+    }
+  else
+    {
+    gavl_video_frame_t * f;
+    if(!read_frame_capture(dev, NULL))
+      return 0;
+    f = dev->capture.ctx->frames[dev->capture.cur_idx].frame;
+    stats.pts_start = f->timestamp;
+    }
+  gavl_stream_set_stats(dev->s, &stats);  
+
+  gavl_video_format_copy(gavl_stream_get_video_format_nc(dev->s), &dev->capture.format);
+
+  /* Create sources */
   if(dev->capture.ci.id != GAVL_CODEC_ID_NONE)
     {
     /* Compressed capture */
@@ -2329,37 +2462,7 @@ int gavl_v4l2_device_start_capture(gavl_v4l2_device_t * dev)
                                               &dev->capture.format);
     
     }
-
-
-  if(dev->capture.ci.id == GAVL_CODEC_ID_NONE)
-    {
-    for(i = 0; i < dev->capture.num_bufs; i++)
-      sem_post(&dev->capture.ctx->reftab->free_buffers);
-    }
-#endif
-
-
   
-  gavl_stream_stats_init(&stats);
-  
-  if(!stream_on(dev, dev->capture.buf_type))
-    return 0;
-  
-  /* Peek frames and set initial timestamps */
-  if(dev->psrc_priv)
-    {
-    read_packet_capture(dev, NULL);
-    stats.pts_start = dev->capture.packet.pts;
-    }
-  else if(dev->vsrc_priv)
-    {
-    gavl_video_frame_t * f;
-    if(!read_frame_capture(dev, NULL))
-      return 0;
-    f = dev->capture.ctx->frames[dev->capture.cur_idx].frame;
-    stats.pts_start = f->timestamp;
-    }
-  gavl_stream_set_stats(dev->s, &stats);  
   return 1;
   }
 
